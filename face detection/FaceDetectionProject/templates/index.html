@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Person Face Detection System (Limit 51)</title>
+    <!-- CSS stylesheet -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <!-- Lucide Icons CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <div class="brand-badge">
+                <i data-lucide="users" style="width:16px; height:16px;"></i> Multi-Person AI (Limit: 51 Faces)
+            </div>
+            <h1>Face Detection System</h1>
+            <p>Detect up to 51 human faces simultaneously from local files or live camera. Press <strong>ENTER</strong> anywhere to capture!</p>
+        </header>
+
+        <!-- Keyboard Shortcut Hint Banner -->
+        <div style="text-align: center; margin-bottom: 1.25rem;">
+            <span style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.3); padding: 0.4rem 1rem; border-radius: 30px; font-size: 0.85rem; color: #a5b4fc; display: inline-flex; align-items: center; gap: 0.4rem;">
+                <i data-lucide="keyboard" style="width:16px; height:16px;"></i> Shortcut: Press <strong>ENTER</strong> anywhere on keyboard to detect!
+            </span>
+        </div>
+
+        <!-- Control Bar: Mode Switcher & Voice Speaker Toggle -->
+        <div style="display: flex; justify-content: center; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
+            <!-- Mode Switcher Tabs -->
+            <div class="mode-tabs" style="margin: 0;">
+                <button class="tab-btn active" id="tabUploadBtn" onclick="switchTab('upload')">
+                    <i data-lucide="folder-open" style="width:18px; height:18px;"></i> Upload From Files
+                </button>
+                <button class="tab-btn" id="tabCameraBtn" onclick="switchTab('camera')">
+                    <i data-lucide="camera" style="width:18px; height:18px;"></i> Live Camera Stream
+                </button>
+            </div>
+
+            <!-- Speaker / Female Voice Toggle Button -->
+            <button class="tab-btn" id="voiceToggleBtn" onclick="toggleVoice()" style="background: rgba(236, 72, 153, 0.15); border: 1px solid rgba(236, 72, 153, 0.4); color: #f472b6;" title="Toggle Female Voice Audio">
+                <i data-lucide="volume-2" id="voiceIcon" style="width:18px; height:18px;"></i> Female Voice: ON
+            </button>
+        </div>
+
+        <!-- Flash Alert Messages -->
+        <div class="flash-messages" id="alertContainer">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+              {% if messages %}
+                {% for category, message in messages %}
+                  <div class="alert alert-{{ category }}">
+                      <i data-lucide="alert-circle" style="width:20px; height:20px;"></i>
+                      <span>{{ message }}</span>
+                  </div>
+                {% endfor %}
+              {% endif %}
+            {% endwith %}
+        </div>
+
+        <!-- Main Card -->
+        <div class="card">
+            <!-- TAB 1: FILE UPLOAD PANEL -->
+            <div class="tab-panel active" id="uploadPanel">
+                <form action="/detect" method="POST" enctype="multipart/form-data" id="uploadForm">
+                    
+                    <div class="upload-box" id="dropZone">
+                        <input type="file" name="image" id="imageInput" accept="image/*, .jpg, .jpeg, .png, .webp" required>
+                        
+                        <div class="upload-icon">
+                            <i data-lucide="folder-search" style="width:32px; height:32px;"></i>
+                        </div>
+
+                        <div class="upload-text">
+                            <h3>Choose an image file (Detects up to 51 people)</h3>
+                            <p>Drag & drop photo here or click below to browse your folders</p>
+                        </div>
+
+                        <div style="margin-top: 1.25rem;">
+                            <button type="button" class="btn-camera" style="margin: 0 auto; background: rgba(99, 102, 241, 0.2); border: 1px solid rgba(99, 102, 241, 0.5); color: #a5b4fc; pointer-events: none;">
+                                <i data-lucide="file-plus" style="width:18px; height:18px;"></i> Browse Files
+                            </button>
+                        </div>
+
+                        <div class="file-specs" style="margin-top: 1.25rem;">
+                            <span class="spec-badge">JPG</span>
+                            <span class="spec-badge">JPEG</span>
+                            <span class="spec-badge">PNG</span>
+                            <span class="spec-badge">WEBP</span>
+                            <span class="spec-badge" style="color:#34d399;">LIMIT: 51 FACES</span>
+                        </div>
+                    </div>
+
+                    <!-- Selected Preview -->
+                    <div class="file-preview-container" id="previewContainer">
+                        <div class="selected-file-info">
+                            <i data-lucide="file-check" style="width:16px; height:16px; color: var(--success-color);"></i>
+                            <span id="fileNameDisplay">selected_image.jpg</span>
+                        </div>
+                        <div>
+                            <img id="imagePreview" class="preview-thumb" src="" alt="Selected Preview">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn-submit" id="submitBtn">
+                        <i data-lucide="sparkles" style="width:20px; height:20px;"></i>
+                        Detect Faces From File (or Press Enter ↵)
+                    </button>
+                </form>
+            </div>
+
+            <!-- TAB 2: LIVE CAMERA WEBCAM PANEL -->
+            <div class="tab-panel" id="cameraPanel">
+                <div class="camera-box">
+                    <video id="webcamVideo" autoplay playsinline></video>
+
+                    <div class="camera-placeholder" id="cameraPlaceholder">
+                        <i data-lucide="camera-off" style="width:48px; height:48px;"></i>
+                        <h3>Camera is Inactive</h3>
+                        <p>Click "Start Camera" or press <strong>ENTER</strong> to activate stream</p>
+                    </div>
+                </div>
+
+                <!-- Hidden Canvas for frame snapshot -->
+                <canvas id="snapshotCanvas" style="display: none;"></canvas>
+
+                <div class="camera-controls">
+                    <button type="button" class="btn-camera btn-camera-start" id="startCamBtn" onclick="startCamera()">
+                        <i data-lucide="video" style="width:18px; height:18px;"></i> Start Camera
+                    </button>
+                    
+                    <button type="button" class="btn-camera btn-camera-capture" id="captureCamBtn" onclick="captureAndDetect()" disabled>
+                        <i data-lucide="aperture" style="width:18px; height:18px;"></i> Snapshot (Enter ↵)
+                    </button>
+
+                    <button type="button" class="btn-camera btn-camera-stream" id="autoStreamBtn" onclick="toggleAutoStream()" disabled style="background: rgba(99, 102, 241, 0.2); border: 1px solid rgba(99, 102, 241, 0.5); color: #a5b4fc;">
+                        <i data-lucide="play-circle" style="width:18px; height:18px;"></i> Start Live Tracking
+                    </button>
+
+                    <button type="button" class="btn-camera btn-camera-stop" id="stopCamBtn" onclick="stopCamera()" disabled>
+                        <i data-lucide="video-off" style="width:18px; height:18px;"></i> Stop Camera
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Detection Results Section -->
+        <div class="card result-section" id="resultCard" style="{% if not result_image %}display: none;{% endif %}">
+            <div class="result-header">
+                <div class="result-title">
+                    <i data-lucide="check-circle-2" style="width:28px; height:28px; color: var(--success-color);"></i>
+                    <h2>Face Detection Result</h2>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon">👥</div>
+                    <div>
+                        <div class="stat-label">Faces Detected (Max 51)</div>
+                        <div class="stat-value" id="faceCountDisplay">{{ face_count if face_count is not none else 0 }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="image-display-box">
+                <img id="resultImg" src="{% if result_image %}{{ url_for('static', filename='results/' + result_image) }}{% else %}#{% endif %}" alt="Face Detection Result">
+            </div>
+
+            <div style="text-align: center;">
+                <a href="javascript:void(0);" onclick="scrollToTop()" class="btn-secondary">
+                    <i data-lucide="rotate-ccw" style="width:18px; height:18px;"></i>
+                    Detect Another Photo
+                </a>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer>
+            <p>Built with <span>♥</span> using Python, Flask & OpenCV Haar Cascades</p>
+        </footer>
+    </div>
+
+    <!-- Interactive JavaScript -->
+    <script>
+        lucide.createIcons();
+
+        // Voice Speaker Settings
+        let isVoiceEnabled = true;
+        let femaleVoice = null;
+
+        // Load & Find Female Voice in Browser SpeechSynthesis
+        function loadVoices() {
+            if (!('speechSynthesis' in window)) return;
+            const voices = window.speechSynthesis.getVoices();
+            femaleVoice = voices.find(v => {
+                const name = v.name.toLowerCase();
+                return name.includes('female') || 
+                       name.includes('zira') || 
+                       name.includes('samantha') || 
+                       name.includes('victoria') || 
+                       name.includes('karen') || 
+                       name.includes('google uk english female') ||
+                       name.includes('google us english') ||
+                       name.includes('jenny') ||
+                       name.includes('aria');
+            }) || voices.find(v => v.lang.startsWith('en'));
+        }
+
+        if ('speechSynthesis' in window) {
+            loadVoices();
+            window.speechSynthesis.onvoiceschanged = loadVoices;
+        }
+
+        function toggleVoice() {
+            isVoiceEnabled = !isVoiceEnabled;
+            const btn = document.getElementById('voiceToggleBtn');
+            if (isVoiceEnabled) {
+                btn.style.background = 'rgba(236, 72, 153, 0.15)';
+                btn.style.borderColor = 'rgba(236, 72, 153, 0.4)';
+                btn.style.color = '#f472b6';
+                btn.innerHTML = '<i data-lucide="volume-2" style="width:18px; height:18px;"></i> Female Voice: ON';
+                speakText("Female voice announcements enabled.");
+            } else {
+                btn.style.background = 'rgba(239, 68, 68, 0.15)';
+                btn.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+                btn.style.color = '#fca5a5';
+                btn.innerHTML = '<i data-lucide="volume-x" style="width:18px; height:18px;"></i> Voice Audio: OFF';
+                if (window.speechSynthesis) window.speechSynthesis.cancel();
+            }
+            lucide.createIcons();
+        }
+
+        // Female Text to Speech Synthesizer
+        function speakText(text) {
+            if (!isVoiceEnabled || !('speechSynthesis' in window)) return;
+            try {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                
+                if (!femaleVoice) loadVoices();
+                if (femaleVoice) utterance.voice = femaleVoice;
+
+                utterance.pitch = 1.35;
+                utterance.rate = 0.95;
+                
+                window.speechSynthesis.speak(utterance);
+            } catch(e) {
+                console.error("Speech error:", e);
+            }
+        }
+
+        // Audio Chime
+        function playChime(type) {
+            if (!isVoiceEnabled) return;
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                if (type === 'before') {
+                    osc.frequency.setValueAtTime(880, audioCtx.currentTime); // A5
+                    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.15);
+                } else if (type === 'after') {
+                    osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5
+                    osc.frequency.setValueAtTime(783.99, audioCtx.currentTime + 0.1); // G5
+                    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.3);
+                }
+            } catch(e) {}
+        }
+
+        // DOM Elements
+        const tabUploadBtn = document.getElementById('tabUploadBtn');
+        const tabCameraBtn = document.getElementById('tabCameraBtn');
+        const uploadPanel = document.getElementById('uploadPanel');
+        const cameraPanel = document.getElementById('cameraPanel');
+
+        const dropZone = document.getElementById('dropZone');
+        const imageInput = document.getElementById('imageInput');
+        const previewContainer = document.getElementById('previewContainer');
+        const fileNameDisplay = document.getElementById('fileNameDisplay');
+        const imagePreview = document.getElementById('imagePreview');
+        const uploadForm = document.getElementById('uploadForm');
+        const submitBtn = document.getElementById('submitBtn');
+
+        const webcamVideo = document.getElementById('webcamVideo');
+        const cameraPlaceholder = document.getElementById('cameraPlaceholder');
+        const startCamBtn = document.getElementById('startCamBtn');
+        const captureCamBtn = document.getElementById('captureCamBtn');
+        const autoStreamBtn = document.getElementById('autoStreamBtn');
+        const stopCamBtn = document.getElementById('stopCamBtn');
+        const snapshotCanvas = document.getElementById('snapshotCanvas');
+
+        const resultCard = document.getElementById('resultCard');
+        const resultImg = document.getElementById('resultImg');
+        const faceCountDisplay = document.getElementById('faceCountDisplay');
+        const alertContainer = document.getElementById('alertContainer');
+
+        let mediaStream = null;
+        let autoStreamInterval = null;
+        let isProcessingFrame = false;
+
+        // Global Keyboard Shortcut: Press ENTER Key anywhere to Detect!
+        window.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                const isCameraTabActive = cameraPanel.classList.contains('active');
+                if (isCameraTabActive) {
+                    if (webcamVideo.srcObject) {
+                        e.preventDefault();
+                        captureAndDetect();
+                    } else {
+                        e.preventDefault();
+                        startCamera();
+                    }
+                } else {
+                    if (imageInput.files && imageInput.files.length > 0) {
+                        e.preventDefault();
+                        uploadForm.requestSubmit();
+                    }
+                }
+            }
+        });
+
+        // Speak After Detection on Page Load
+        window.addEventListener('DOMContentLoaded', () => {
+            const initialCount = parseInt("{{ face_count if face_count is not none else -1 }}");
+            if (initialCount >= 0) {
+                playChime('after');
+                if (initialCount === 1) {
+                    speakText("Face detection complete. One face detected.");
+                } else if (initialCount > 1) {
+                    speakText(`Face detection complete. ${initialCount} faces detected.`);
+                } else {
+                    speakText("Face detection complete. No faces detected.");
+                }
+            }
+        });
+
+        // Tab Switching
+        function switchTab(mode) {
+            if (mode === 'upload') {
+                tabUploadBtn.classList.add('active');
+                tabCameraBtn.classList.remove('active');
+                uploadPanel.classList.add('active');
+                cameraPanel.classList.remove('active');
+                if (autoStreamInterval) stopAutoStream();
+            } else {
+                tabCameraBtn.classList.add('active');
+                tabUploadBtn.classList.remove('active');
+                cameraPanel.classList.add('active');
+                uploadPanel.classList.remove('active');
+            }
+        }
+
+        // File Selection Preview & Drag-and-Drop
+        imageInput.addEventListener('change', function(e) {
+            handleFile(this.files[0]);
+        });
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault(); e.stopPropagation();
+                dropZone.classList.add('dragover');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault(); e.stopPropagation();
+                dropZone.classList.remove('dragover');
+            });
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                imageInput.files = files;
+                handleFile(files[0]);
+            }
+        });
+
+        function handleFile(file) {
+            if (file) {
+                fileNameDisplay.textContent = file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)';
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    imagePreview.src = e.target.result;
+                    previewContainer.classList.add('active');
+                }
+                reader.readAsDataURL(file);
+            }
+        }
+
+        // Webcam Controls
+        async function startCamera() {
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }
+                });
+                webcamVideo.srcObject = mediaStream;
+                webcamVideo.classList.add('active');
+                cameraPlaceholder.style.display = 'none';
+
+                startCamBtn.disabled = true;
+                captureCamBtn.disabled = false;
+                autoStreamBtn.disabled = false;
+                stopCamBtn.disabled = false;
+
+                speakText("Camera initialized. Press Enter to detect faces.");
+                showAlert('Live camera stream started. Press ENTER key anywhere on keyboard to detect!', 'info');
+            } catch (err) {
+                console.error("Camera access error:", err);
+                showAlert('Could not access webcam. Please check permissions.', 'error');
+            }
+        }
+
+        function stopCamera() {
+            stopAutoStream();
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+                mediaStream = null;
+            }
+            webcamVideo.srcObject = null;
+            webcamVideo.classList.remove('active');
+            cameraPlaceholder.style.display = 'block';
+
+            startCamBtn.disabled = false;
+            captureCamBtn.disabled = true;
+            autoStreamBtn.disabled = true;
+            stopCamBtn.disabled = true;
+            speakText("Camera stopped.");
+        }
+
+        // Continuous Real-Time Tracking Loop
+        function toggleAutoStream() {
+            if (autoStreamInterval) {
+                stopAutoStream();
+            } else {
+                startAutoStream();
+            }
+        }
+
+        function startAutoStream() {
+            autoStreamBtn.innerHTML = '<i data-lucide="pause-circle" style="width:18px; height:18px;"></i> Stop Live Tracking';
+            autoStreamBtn.style.background = 'rgba(239, 68, 68, 0.2)';
+            autoStreamBtn.style.color = '#fca5a5';
+            lucide.createIcons();
+
+            speakText("Live tracking activated.");
+            showAlert('Live multi-person tracking activated! Detecting people continuously...', 'info');
+
+            autoStreamInterval = setInterval(() => {
+                if (!isProcessingFrame) {
+                    captureAndDetect(true);
+                }
+            }, 600);
+        }
+
+        function stopAutoStream() {
+            if (autoStreamInterval) {
+                clearInterval(autoStreamInterval);
+                autoStreamInterval = null;
+            }
+            autoStreamBtn.innerHTML = '<i data-lucide="play-circle" style="width:18px; height:18px;"></i> Start Live Tracking';
+            autoStreamBtn.style.background = 'rgba(99, 102, 241, 0.2)';
+            autoStreamBtn.style.color = '#a5b4fc';
+            lucide.createIcons();
+            speakText("Live tracking paused.");
+        }
+
+        // Capture Frame & Perform Detection via AJAX
+        async function captureAndDetect(isSilent = false) {
+            if (!webcamVideo.srcObject) return;
+
+            isProcessingFrame = true;
+
+            playChime('before');
+            if (!isSilent) {
+                speakText("Detecting faces...");
+                captureCamBtn.disabled = true;
+                captureCamBtn.innerHTML = '<i data-lucide="loader-2" style="width:18px; height:18px;" class="spin"></i> Processing...';
+                lucide.createIcons();
+            }
+
+            snapshotCanvas.width = webcamVideo.videoWidth || 640;
+            snapshotCanvas.height = webcamVideo.videoHeight || 480;
+            const ctx = snapshotCanvas.getContext('2d');
+
+            ctx.translate(snapshotCanvas.width, 0);
+            ctx.scale(-1, 1);
+            ctx.drawImage(webcamVideo, 0, 0, snapshotCanvas.width, snapshotCanvas.height);
+
+            const imageDataUrl = snapshotCanvas.toDataURL('image/jpeg', 0.85);
+
+            try {
+                const response = await fetch('/detect', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({ image_data: imageDataUrl })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    showDetectionResult(data.result_image_url, data.face_count);
+                    
+                    playChime('after');
+                    if (!isSilent) {
+                        showAlert(`Success! Detected ${data.face_count} face(s) (Limit: 51).`, 'info');
+                        if (data.face_count === 1) {
+                            speakText("One face detected.");
+                        } else if (data.face_count > 1) {
+                            speakText(`${data.face_count} faces detected.`);
+                        } else {
+                            speakText("No faces detected.");
+                        }
+                    }
+                } else if (!isSilent) {
+                    showAlert(data.error || 'Face detection failed.', 'error');
+                }
+            } catch (err) {
+                console.error("Detection error:", err);
+                if (!isSilent) showAlert('Error processing camera stream.', 'error');
+            } finally {
+                isProcessingFrame = false;
+                if (!isSilent) {
+                    captureCamBtn.disabled = false;
+                    captureCamBtn.innerHTML = '<i data-lucide="aperture" style="width:18px; height:18px;"></i> Snapshot (Enter ↵)';
+                    lucide.createIcons();
+                }
+            }
+        }
+
+        function showDetectionResult(imageUrl, count) {
+            resultImg.src = imageUrl;
+            faceCountDisplay.textContent = count;
+            resultCard.style.display = 'block';
+        }
+
+        function showAlert(message, category) {
+            alertContainer.innerHTML = `
+                <div class="alert alert-${category}">
+                    <i data-lucide="alert-circle" style="width:20px; height:20px;"></i>
+                    <span>${message}</span>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function scrollToTop() {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        uploadForm.addEventListener('submit', function() {
+            playChime('before');
+            speakText("Starting face detection on uploaded file...");
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i data-lucide="loader-2" style="width:20px; height:20px;" class="spin"></i> Detecting Faces...';
+            lucide.createIcons();
+        });
+    </script>
+</body>
+</html>
